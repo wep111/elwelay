@@ -1,0 +1,82 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ---------------------------------------------------------
+    // 0. GLOBAL SAFETY NET & HELPERS
+    // ---------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // ---------------------------------------------------------
+    // 1. USER VALIDATION
+    // ---------------------------------------------------------
+    function isValidUser(data) {
+      return data.uid is string && data.uid.size() <= 128
+          && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+          && data.email is string && data.email.size() <= 100
+          && (!('phone' in data) || (data.phone is string && data.phone.size() <= 20))
+          && (!('address' in data) || (data.address is string && data.address.size() <= 500))
+          && data.uid == request.auth.uid;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && userId == request.auth.uid;
+      
+      allow create: if isSignedIn() 
+          && userId == request.auth.uid
+          && isValidUser(incoming())
+          && incoming().keys().hasAll(['uid', 'name', 'email'])
+          && incoming().keys().size() >= 3 && incoming().keys().size() <= 7;
+
+      allow update: if isSignedIn()
+          && userId == request.auth.uid
+          && isValidUser(incoming())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'address', 'updatedAt']);
+    }
+
+    // ---------------------------------------------------------
+    // 2. ORDER VALIDATION
+    // ---------------------------------------------------------
+    function isValidOrder(data) {
+      return data.userId is string && data.userId == request.auth.uid
+          && data.orderNumber is string && data.orderNumber.size() <= 64
+          && data.totalPrice is number && data.totalPrice >= 0
+          && data.items is list && data.items.size() <= 100
+          && data.status is string && data.status.size() <= 50;
+    }
+
+    match /orders/{orderId} {
+      allow get: if isSignedIn() && existing().userId == request.auth.uid;
+      
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn()
+          && isValidId(orderId)
+          && isValidOrder(incoming())
+          && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && incoming().keys().hasAll(['userId', 'orderNumber', 'totalPrice', 'items', 'status', 'createdAt'])
+          && incoming().keys().size() >= 6;
+
+      // Users cannot update or delete orders after creation to preserve history.
+      // Status changes and tracking updates should ideally happen via admin or cloud functions.
+      allow update, delete: if false;
+    }
+  }
+}

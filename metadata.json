@@ -1,0 +1,6 @@
+{
+  "name": "أنجال محمد الوليلي للبن",
+  "description": "موقع رسمي لشركة أنجال محمد الوليلي لتجارة واستيراد البن الأخضر والمحمص. تجربة تسوق حديثة لأجود أنواع البن العالمي.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
